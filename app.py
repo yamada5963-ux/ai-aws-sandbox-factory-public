@@ -1,3 +1,13 @@
+from ec2_linux import (
+    create_linux,
+    start_linux,
+    stop_linux,
+    delete_linux,
+    linux_info,
+    linux_system_info,
+    linux_allowed_command,
+    linux_container_status
+)
 import json
 import re
 import subprocess
@@ -12,54 +22,9 @@ import sqlite3
 import fcntl
 from contextlib import contextmanager
 
-st.set_page_config(page_title="AI Dev Sandbox Factory Public", page_icon="🚀", layout="wide")
+st.set_page_config(page_title="AI AWS Sandbox Factory", page_icon="🚀", layout="wide")
 
 # ==========================================
-# デモ用パスワード認証
-# ==========================================
-def load_demo_password():
-    env_path = Path(__file__).resolve().parent / ".env"
-
-    if not env_path.is_file():
-        return None
-
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-
-        if line.startswith("DEMO_PASSWORD="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
-
-    return None
-
-# 同じCodespaces内の全セッションで共有する簡易試行制限。
-# IP別ではないため、第三者が全利用者をロックできる点に注意。
-SECURITY_DB = Path("/tmp/ai-sandbox-demo-login.sqlite3")
-MAX_FAILURES = 5
-LOCK_SECONDS = 15 * 60
-
-
-def login_attempt(password, expected):
-    now = time.time()
-    with sqlite3.connect(str(SECURITY_DB), timeout=10) as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS auth (id INTEGER PRIMARY KEY CHECK(id=1), failures INTEGER NOT NULL, locked_until REAL NOT NULL)")
-        conn.execute("BEGIN IMMEDIATE")
-        conn.execute("INSERT OR IGNORE INTO auth VALUES (1, 0, 0)")
-        failures, locked_until = conn.execute("SELECT failures, locked_until FROM auth WHERE id=1").fetchone()
-        if locked_until > now:
-            return False, f"ログインを一時停止中です。あと{int((locked_until-now+59)//60)}分後にお試しください。"
-        if locked_until and locked_until <= now:
-            failures = 0
-        if hmac.compare_digest(password, expected):
-            conn.execute("UPDATE auth SET failures=0, locked_until=0 WHERE id=1")
-            return True, "ログイン成功"
-        failures += 1
-        new_lock = now + LOCK_SECONDS if failures >= MAX_FAILURES else 0
-        conn.execute("UPDATE auth SET failures=?, locked_until=? WHERE id=1", (failures, new_lock))
-        if new_lock:
-            return False, "5回失敗したため15分間ログインを停止します。"
-        return False, f"パスワードが正しくありません。残り{MAX_FAILURES-failures}回。"
-
-
 # Docker操作は全Streamlitセッションで同時に1件だけ実行する。
 @contextmanager
 def docker_operation():
@@ -74,50 +39,6 @@ def docker_operation():
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
-
-demo_password = load_demo_password()
-
-# パスワードが未設定ならアプリを停止
-if not demo_password:
-    st.error("デモ用パスワードが設定されていません。")
-    st.stop()
-
-# 認証状態の初期化
-if "demo_authenticated" not in st.session_state:
-    st.session_state["demo_authenticated"] = False
-
-# 未認証の場合
-if not st.session_state["demo_authenticated"]:
-
-    st.title("🔐 AI Dev Sandbox Factory Public")
-
-    st.info("このデモを利用するにはパスワードが必要です。※5回失敗するとロックします")
-
-    with st.form("demo_login_form"):
-
-        entered_password = st.text_input(
-            "デモ用パスワード",
-            type="password"
-        )
-
-        login_button = st.form_submit_button("ログイン")
-
-    if login_button:
-        success, message = login_attempt(entered_password, demo_password)
-        if success:
-            st.session_state["demo_authenticated"] = True
-            st.rerun()
-        else:
-            st.error(message)
-
-    # 認証前は以降の処理を実行しない
-    st.stop()
-
-# ログアウト
-if st.sidebar.button("🔓 ログアウト"):
-
-    st.session_state["demo_authenticated"] = False
-    st.rerun()
 
 BASE_DIR = Path(__file__).resolve().parent
 COMPOSE_FILES = {
@@ -228,94 +149,34 @@ for key, default in (("language_select", "Python"), ("environment_select", "Post
     if key not in st.session_state:
         st.session_state[key] = default
 
-st.title("🚀 AI Dev Sandbox Factory Public")
-st.caption("開発要件をAIで整理し、承認済みテンプレートからDocker Sandboxを構築するPoC")
-st.info("Microsoft 365 Copilotの解析結果を手動で貼り付ける方式です。AI APIの直接連携や任意のアプリ生成はまだ行いません。")
+st.title("☁️ AI AWS Sandbox Factory")
+st.caption("LocalStackを使用したAWS S3・EC2検証環境")
 
-st.subheader("① 開発要件を入力")
-requirement = st.text_area(
-    "作成したい開発環境",
-    value=(
-        "PythonでAWS S3を利用するアプリケーションを開発したい。"
-        "実際のAWSには接続せず、LocalStackを使用した"
-        "Docker環境を構築してください。"
-    ),
-    height=95
+# AWS専用構成
+environment = "LocalStack"
+
+st.subheader("① AWS環境管理")
+
+st.info(
+    "LocalStackでS3・EC2 APIを検証します。"
+    "EC2に対応するLinux実行環境は今後追加します。"
 )
 
-st.subheader("② Copilotの解析結果を取り込む")
-st.caption("Copilotには language / framework / database / container の4項目を持つJSONだけを出力させてください。")
-ai_json = st.text_area(
-    "Copilotの解析結果（JSON形式）",
-    value='''{
-  "language": "Python",
-  "framework": "なし",
-  "database": "S3",
-  "container": "Docker"
-}''',
-    height=160
-)
-if st.button("🤖 AI解析結果を反映"):
-    parsed, error = parse_proposal(ai_json)
-    if error:
-        st.error(error)
-    else:
-        st.session_state["ai_result"] = parsed
-        proposed = suggested_environment(parsed)
-        if proposed:
-            st.session_state["language_select"] = parsed["language"]
-            st.session_state["environment_select"] = proposed
-            st.session_state["last_result"] = ("success", f"{proposed}を自動選択しました。")
-        else:
-            st.session_state["last_result"] = ("warning", "提案は未対応です。構築は許可されません。")
-        st.rerun()
-if st.session_state["last_result"]:
-    kind, message = st.session_state["last_result"]
-    getattr(st, kind)(message)
-
-st.subheader("③ AI提案と構築対象を確認")
-proposal = st.session_state["ai_result"]
-if proposal:
-    st.json(proposal)
-else:
-    st.info("まだAI解析結果がありません。")
-col1, col2 = st.columns(2)
-with col1:
-    language = st.selectbox("プログラミング言語", LANGUAGES, key="language_select")
-with col2:
-    environment = st.selectbox("Sandbox環境", ENVIRONMENTS, key="environment_select")
-st.caption("FastAPIは既存テンプレートのWeb APIとPostgreSQLを起動します。任意の要件からコードを生成する機能ではありません。")
-
-st.subheader("④ 構成チェック")
-valid, reason = validate(proposal, environment)
-if valid:
-    st.success(reason)
-else:
-    st.warning(reason)
-
-st.subheader("⑤ 構築を承認して実行")
-approved = st.checkbox("構築対象を確認し、Dockerコンテナの起動を承認します")
-if st.button("🚀 承認してSandboxを構築", type="primary", disabled=not (approved and valid)):
+if st.button("🚀 LocalStackを起動", type="primary"):
     with docker_operation() as acquired:
         if not acquired:
-            st.warning("他の利用者がDocker操作中です。しばらくして再試行してください。")
+            st.warning("他のDocker操作が実行中です。")
             st.stop()
-        with st.spinner("Docker環境を構築しています..."):
-            if environment == "FastAPI":
-                code, out, err = compose("PostgreSQL", ["up", "-d", "--wait", "--wait-timeout", "60"])
-                if code != 0:
-                    st.error("PostgreSQLの起動またはヘルスチェックに失敗しました。")
-                    st.code(err or out)
-                    st.stop()
-            code, out, err = compose(environment, ["up", "-d"])
-    if code == 0:
-        st.success(f"{environment}の起動コマンドが成功しました。状態を確認してください。")
-        st.code(out or err or "起動処理が完了しました。")
-    else:
-        st.error("Sandboxの構築に失敗しました。")
-        st.code(err or out)
 
-st.subheader("⑥ 稼働状態・動作確認")
+        with st.spinner("LocalStackを起動しています..."):
+            code, out, err = compose("LocalStack", ["up", "-d"])
+
+    if code == 0:
+        st.success("LocalStackの起動処理が完了しました。")
+    else:
+        st.error(err or out)
+
+
 left, right = st.columns(2)
 with left:
     if st.button("📊 状態確認"):
@@ -346,7 +207,7 @@ if environment == "FastAPI":
             st.code(err or out)
 
 if environment == "LocalStack":
-    st.subheader("⑦ LocalStack S3操作")
+    st.subheader("② S3管理・ホームページプレビュー")
 
     # サンプルHTMLのダウンロード
     st.write("### 🌐 S3動作確認用サンプル")
@@ -457,4 +318,341 @@ if environment == "LocalStack":
             st.code(err)
 
 st.divider()
-st.caption("期間限定デモ用：共通パスワードと簡易操作制限を実装。公開URLの取り扱いに注意してください。")
+st.caption("AWS検証用Sandboxです。認証機能はありません。8501番ポートはPrivateで利用してください。")
+
+# ==========================================
+# LocalStack EC2管理
+# ==========================================
+
+if environment == "LocalStack":
+
+    st.subheader("③ EC2管理")
+
+    st.info(
+        "LocalStackのEC2 APIを利用した管理機能です。"
+        "実際のLinux OS起動とは異なります。"
+    )
+
+    def ec2_command(args):
+        return run_command(
+            ["docker", "exec", "ai-sandbox-localstack",
+             "awslocal", "ec2"] + args,
+            timeout=60
+        )
+
+    # EC2一覧
+    if st.button("📋 EC2インスタンス一覧"):
+        code, out, err = ec2_command(["describe-instances"])
+        if code == 0:
+            data = json.loads(out)
+            instances = []
+            for reservation in data.get("Reservations", []):
+                for instance in reservation.get("Instances", []):
+                    instances.append({
+                        "Instance ID": instance.get("InstanceId", ""),
+                        "AMI": instance.get("ImageId", ""),
+                        "タイプ": instance.get("InstanceType", ""),
+                        "状態": instance.get("State", {}).get("Name", "不明"),
+                        "プライベートIP": instance.get("PrivateIpAddress", "")
+                    })
+            if instances:
+                st.dataframe(
+                    instances,
+                    use_container_width=True,
+                    hide_index=True
+                )
+            else:
+                st.info("EC2インスタンスはありません。")
+        else:
+            st.error(err or out)
+
+    # EC2作成
+    if st.button("➕ EC2インスタンス作成"):
+        with docker_operation() as acquired:
+            if not acquired:
+                st.warning("別のDocker操作が実行中です。")
+                st.stop()
+
+            # EC2作成
+            code, out, err = ec2_command([
+                "run-instances",
+                "--image-id", "ami-12345678",
+                "--instance-type", "t3.micro",
+                "--count", "1"
+            ])
+
+            if code == 0:
+                data = json.loads(out)
+                instance_id = data["Instances"][0]["InstanceId"]
+                # 同じロック内でUbuntuを作成
+                linux_code, linux_out, linux_err = create_linux(instance_id)
+            else:
+                linux_code = None
+
+        # ロック解放後に結果を表示
+        if code != 0:
+            st.error(err or out)
+        elif linux_code == 0:
+            st.success(
+                f"EC2 {instance_id} とUbuntu Linuxを作成しました。"
+            )
+            st.json(data)
+        else:
+            st.warning(
+                "EC2の作成は成功しましたが、Ubuntuの作成に失敗しました。"
+            )
+            st.code(linux_err or linux_out)
+            st.info(f"状態不一致の可能性があります。Instance ID: {instance_id}")
+
+    # 操作対象のインスタンスID
+    instance_id = st.text_input(
+        "操作対象のEC2インスタンスID",
+        placeholder="i-xxxxxxxxxxxxxxxxx"
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        if st.button("▶ EC2起動"):
+            if not instance_id:
+                st.warning("インスタンスIDを入力してください。")
+            else:
+                with docker_operation() as acquired:
+                    if not acquired:
+                        st.warning("別のDocker操作が実行中です。")
+                        st.stop()
+
+                    code, out, err = ec2_command([
+                        "start-instances",
+                        "--instance-ids", instance_id
+                    ])
+
+                    if code == 0:
+                        linux_code, linux_out, linux_err = start_linux(instance_id)
+
+                if code != 0:
+                    st.error(err or out)
+                elif linux_code == 0:
+                    st.success(
+                        f"EC2 {instance_id} とUbuntuを起動しました。"
+                    )
+                else:
+                    st.warning("EC2起動成功、Ubuntu起動失敗")
+                    st.code(linux_err or linux_out)
+
+    with col2:
+        if st.button("⏹ EC2停止"):
+            if not instance_id:
+                st.warning("インスタンスIDを入力してください。")
+            else:
+                with docker_operation() as acquired:
+                    if not acquired:
+                        st.warning("別のDocker操作が実行中です。")
+                        st.stop()
+
+                    code, out, err = ec2_command([
+                        "stop-instances",
+                        "--instance-ids", instance_id
+                    ])
+
+                    if code == 0:
+                        linux_code, linux_out, linux_err = stop_linux(instance_id)
+
+                if code != 0:
+                    st.error(err or out)
+                elif linux_code == 0:
+                    st.success(
+                        f"EC2 {instance_id} とUbuntuを停止しました。"
+                    )
+                else:
+                    st.warning("EC2停止成功、Ubuntu停止失敗")
+                    st.code(linux_err or linux_out)
+
+    with col3:
+        if st.button("🗑 EC2削除"):
+            if not instance_id:
+                st.warning("インスタンスIDを入力してください。")
+            else:
+                with docker_operation() as acquired:
+                    if not acquired:
+                        st.warning("別のDocker操作が実行中です。")
+                        st.stop()
+
+                    code, out, err = ec2_command([
+                        "terminate-instances",
+                        "--instance-ids", instance_id
+                    ])
+
+                    if code == 0:
+                        linux_code, linux_out, linux_err = delete_linux(instance_id)
+
+                if code != 0:
+                    st.error(err or out)
+                elif linux_code == 0:
+                    st.success(
+                        f"EC2 {instance_id} を終了し、Ubuntuを削除しました。"
+                    )
+                else:
+                    st.warning("EC2終了成功、Ubuntu削除失敗")
+                    st.code(linux_err or linux_out)
+
+
+# ==========================================
+# Linux OS操作
+# ==========================================
+
+st.subheader("④ Linux OS操作")
+
+st.info(
+    "LocalStack EC2 Instance IDに対応するUbuntuコンテナを操作します。"
+    "実際のAWS EC2仮想マシンではありません。"
+)
+
+linux_instance_id = st.text_input(
+    "Linux操作対象のEC2 Instance ID",
+    placeholder="i-xxxxxxxxxxxxxxxxx",
+    key="linux_instance_id"
+)
+
+if st.button("🐧 Linux OS情報を表示"):
+
+    if not linux_instance_id:
+        st.warning("EC2 Instance IDを入力してください。")
+
+    else:
+        code, out, err = linux_info(linux_instance_id)
+
+        if code == 0:
+            st.success("Ubuntu LinuxのOS情報を取得しました。")
+            st.code(out)
+        else:
+            st.error("Linux OS情報を取得できませんでした。")
+            st.code(err or out)
+
+st.write("### 🖥 Linuxシステム情報")
+
+info_type = st.selectbox(
+    "取得する情報",
+    ["kernel", "memory", "disk", "files"],
+    format_func=lambda x: {
+        "kernel": "カーネル情報",
+        "memory": "メモリ情報",
+        "disk": "ディスク使用量",
+        "files": "ファイル一覧"
+    }[x]
+)
+
+if st.button("📊 システム情報を取得"):
+
+    if not linux_instance_id:
+        st.warning("EC2 Instance IDを入力してください。")
+
+    else:
+        code, out, err = linux_system_info(
+            linux_instance_id,
+            info_type
+        )
+
+        if code == 0:
+            st.success("Linuxシステム情報を取得しました。")
+            st.code(out)
+        else:
+            st.error("Linuxシステム情報を取得できませんでした。")
+            st.code(err or out)
+
+# ==========================================
+# Linuxコマンド実行
+# ==========================================
+
+st.write("### 🐧 Linuxコマンド実行")
+
+command_type = st.selectbox(
+    "実行するコマンド",
+    ["os", "hostname", "date", "process", "pwd", "tmp_files"],
+    format_func=lambda x: {
+        "os": "OS情報",
+        "hostname": "ホスト名",
+        "date": "現在日時",
+        "process": "プロセス一覧",
+        "pwd": "作業ディレクトリ",
+        "tmp_files": "一時ファイル一覧"
+    }[x]
+)
+
+if st.button("▶ Linuxコマンドを実行"):
+
+    if not linux_instance_id:
+        st.warning("EC2 Instance IDを入力してください。")
+
+    else:
+        code, out, err = linux_allowed_command(
+            linux_instance_id,
+            command_type
+        )
+
+        if code == 0:
+            st.success("Linuxコマンドを実行しました。")
+            st.code(out)
+        else:
+            st.error("Linuxコマンドの実行に失敗しました。")
+            st.code(err or out)
+
+# ==========================================
+# EC2とUbuntuの状態比較
+# ==========================================
+
+st.write("### 🔄 EC2・Ubuntu状態比較")
+
+if st.button("🔍 EC2とUbuntuの状態を確認"):
+
+    if not linux_instance_id:
+        st.warning("EC2 Instance IDを入力してください。")
+
+    else:
+        code, out, err = ec2_command([
+            "describe-instances",
+            "--instance-ids", linux_instance_id
+        ])
+
+        if code != 0:
+            st.error("EC2の状態を取得できませんでした。")
+            st.code(err or out)
+
+        else:
+            data = json.loads(out)
+
+            instances = [
+                instance
+                for reservation in data.get("Reservations", [])
+                for instance in reservation.get("Instances", [])
+            ]
+
+            if not instances:
+                st.warning("EC2インスタンスが見つかりません。")
+
+            else:
+                ec2_state = instances[0].get(
+                    "State", {}
+                ).get("Name", "unknown")
+
+                linux_state = linux_container_status(
+                    linux_instance_id
+                )
+
+                st.write(f"EC2状態：**{ec2_state}**")
+                st.write(f"Ubuntu状態：**{linux_state}**")
+
+                matched = (
+                    (ec2_state == "running" and linux_state == "running")
+                    or
+                    (ec2_state == "stopped" and linux_state == "exited")
+                    or
+                    (ec2_state == "terminated" and linux_state == "not_found")
+                )
+
+                if matched:
+                    st.success("EC2とUbuntuの状態は一致しています。")
+                else:
+                    st.warning(
+                        "EC2とUbuntuの状態が一致していません。"
+                    )
