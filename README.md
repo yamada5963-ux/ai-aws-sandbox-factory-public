@@ -1,172 +1,120 @@
-# AI Dev Sandbox Factory Public
+# AI AWS Sandbox Factory
 
-AIを活用して、開発要件に応じたDocker Sandboxを構築するデモアプリです。
+LocalStackとDockerを使用して、AWS S3・EC2の操作を体験できる開発用Sandboxです。
 
-Microsoft 365 Copilotなどで開発要件をJSON形式に整理し、その結果をStreamlit画面に入力して、Docker環境を構築します。
+実際のAWSアカウントに接続せず、GitHub Codespaces上でAWSの操作を検証できます。
 
-## 主な機能
+## 1. 主な機能
 
-- StreamlitによるWeb操作画面
-- パスワード認証
-- Docker Sandboxの構築・停止
-- PostgreSQL環境
-- FastAPI環境
-- LocalStack S3環境
-- Dockerネットワーク自動作成
-- CPU・メモリ制限
-- LocalStack S3へのファイルアップロード
-- HTMLプレビュー
+### AWS環境管理
+- LocalStackの起動・停止・状態確認
+- S3・EC2 APIの利用
 
-## 利用に必要なもの
+### S3管理
+- S3バケット一覧
+- ファイル一覧
+- ファイルアップロード
+- サンプルindex.htmlのダウンロード
+- S3に保存したHTMLのプレビュー
+
+### EC2管理
+- EC2インスタンス作成
+- インスタンス一覧表示
+- 起動・停止・終了
+- Instance IDによるUbuntuコンテナ連動
+- EC2とUbuntuの状態比較
+
+### Linux OS操作
+- Ubuntu 24.04
+- OS情報表示
+- カーネル情報
+- メモリ情報
+- ディスク使用量
+- ファイル一覧
+- 許可されたLinuxコマンドの実行
+
+## 2. システム構成
+
+| 機能 | 使用技術 |
+|---|---|
+| Web画面 | Python / Streamlit |
+| AWS API | LocalStack Community |
+| S3 | LocalStack S3 |
+| EC2管理 | LocalStack EC2 API |
+| Linux実行 | Ubuntu 24.04 Dockerコンテナ |
+| 開発環境 | GitHub Codespaces |
+
+### EC2について
+
+本ツールのEC2はLocalStackのAPIエミュレーションです。
+
+EC2 Instance IDに対応するUbuntuコンテナをDockerで起動し、
+アプリケーション側で状態を連動させています。
+
+実際のAWS EC2仮想マシンではありません。
+
+## 3. 利用に必要なもの
 
 - GitHubアカウント
 - GitHub Codespacesを利用できること
-- Microsoft 365 CopilotなどのAIツール（JSON生成に使用）
+- Dockerが動作する開発環境
 
-## 起動方法
+## 4. Codespacesでの起動方法
 
-### 1. リポジトリをコピー
-
-GitHubでこのリポジトリを開き、ForkまたはUse this templateで自分のリポジトリにコピーしてください。
-
-### 2. Codespacesを作成
-
-コピーしたリポジトリで、Code → Codespaces → Create codespace on main を選択します。
-
-初回起動時にPythonライブラリとDocker環境が準備されます。
-
-### 3. 環境変数を設定
-
-Codespacesのターミナルで実行します。
+1. GitHubでリポジトリをコピーします。
+2. Codespacesを作成します。
+3. ターミナルで以下を実行します。
 
 ```bash
-cp .env.example .env
-nano .env
+python -m pip install -r requirements.txt
 ```
 
-以下の値を、自分専用の強力なパスワードに変更してください。
-
-```text
-POSTGRES_PASSWORD=自分専用のパスワード
-DEMO_PASSWORD=自分専用の別のパスワード
-```
-
-`.env` はGitHubにコミットしないでください。
-
-### 4. Streamlitを起動
-
-自動起動していない場合は、次を実行します。
+4. Streamlitを起動します。
 
 ```bash
 python -m streamlit run app.py --server.address 0.0.0.0 --server.port 8501
 ```
 
-Codespacesの「ポート」タブで8501番ポートのURLを開きます。
+5. Codespacesのポート画面から8501番ポートを開きます。
 
-### 5. ログイン
+## 5. AWS環境の起動
 
-`.env` に設定した `DEMO_PASSWORD` でログインします。
+「① AWS環境管理」でLocalStackを起動します。
 
-## Sandbox構築方法
+## 6. S3動作確認
 
-1. 開発要件を入力
-2. CopilotなどでJSON形式に解析
-3. JSONをStreamlitに貼り付け
-4. AI解析結果を反映
-5. 構成チェック
-6. 構築を承認
-7. Docker Sandboxを構築
-8. 稼働状態を確認
+1. サンプルindex.htmlをダウンロード
+2. S3へアップロード
+3. ファイル一覧を確認
+4. HTMLプレビューを実行
 
-### JSON入力例：PostgreSQL
+## 7. EC2・Ubuntu動作確認
 
-```json
-{
-  "language": "Python",
-  "framework": "FastAPI",
-  "database": "PostgreSQL",
-  "container": "Docker"
-}
-```
+1. EC2インスタンスを作成
+2. Instance IDを確認
+3. Ubuntuコンテナが作成されたことを確認
+4. EC2停止・起動を実行
+5. Ubuntuコンテナの連動を確認
+6. Linux OS情報・システム情報を取得
 
-### JSON入力例：LocalStack S3
+## 8. セキュリティ上の注意
 
-```json
-{
-  "language": "Python",
-  "framework": "なし",
-  "database": "S3",
-  "container": "Docker"
-}
-```
-
-## LocalStack S3動作確認
-
-1. LocalStack環境を選択
-2. Sandboxを構築
-3. サンプル `index.html` をダウンロード
-4. LocalStack S3へアップロード
-5. S3のファイル一覧を確認
-6. HTMLプレビューを実行
-
-## セキュリティ上の注意
-
-- 本アプリは学習・検証用です。
-- 本番環境では使用しないでください。
-- `.env` をGitHubへ登録しないでください。
+- 学習・検証用途のPoCです。
+- 実際のAWSアカウントには接続しません。
+- 8501番ポートはPrivateで利用してください。
 - 個人情報や機密情報を入力しないでください。
-- Docker操作が可能なため、8501番ポートはPrivateで利用してください。
-- Codespacesは一定時間操作がないと停止します。
-- Codespacesの利用にはGitHubの利用枠や料金が適用される場合があります。
+- 任意のLinuxコマンド実行は許可していません。
+- Codespacesの利用料金や利用枠に注意してください。
 
-## 公開版について
+## 9. 制約事項
 
-このリポジトリは、GitHub利用者が自分専用のCodespacesでSandboxを構築するための公開版です。
+- Windows OSは未対応
+- 実際のAWS EC2仮想マシンではない
+- LocalStackとDockerの状態は別管理
+- 状態不一致の自動修復は未実装
+- 利用者認証は未実装
 
-元の開発用リポジトリとは独立しています。
+## 10. 開発目的
 
----
-
-## Streamlitの手動起動方法
-
-Codespacesを起動したあと、次の手順でWeb画面を表示してください。
-
-### 1. ターミナルを開く
-
-Codespacesの上部メニューから「ターミナル」→「新しいターミナル」を選択します。
-
-### 2. アプリのフォルダーへ移動
-
-```bash
-cd /workspaces/ai-dev-sandbox-factory-public
-```
-
-### 3. Streamlitを起動
-
-```bash
-python -m streamlit run app.py --server.address 0.0.0.0 --server.port 8501
-```
-
-正常に起動すると、次のメッセージが表示されます。
-
-```text
-You can now view your Streamlit app in your browser.
-```
-
-### 4. Web画面を開く
-
-1. Codespaces画面下部の「ポート」タブを選択
-2. 8501番ポートの「転送されたアドレス」を選択
-3. Streamlitのログイン画面を表示
-4. `.env` に設定した `DEMO_PASSWORD` でログイン
-
-### 5. アプリを停止
-
-Streamlitを起動したターミナルで、Ctrl + Cを押します。
-
-### 注意事項
-
-- Streamlitを起動したターミナルは閉じないでください。
-- Codespacesを停止するとStreamlitも停止します。
-- Codespacesを再起動した場合は、再度手動で起動してください。
-- 8501番ポートはPrivateのまま利用してください。
+既存のAI Dev Sandbox Factory Publicと比較し、
+AWS環境に特化したSandbox構築・操作の有効性を検証するために作成しました。
