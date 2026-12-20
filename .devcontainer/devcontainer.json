@@ -1,0 +1,20 @@
+{
+  "name": "AI Dev Sandbox Factory Public",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": false
+    }
+  },
+  "postCreateCommand": "python -m pip install -r requirements.txt",
+  "forwardPorts": [
+    8501
+  ],
+  "portsAttributes": {
+    "8501": {
+      "label": "AI Dev Sandbox Factory",
+      "onAutoForward": "openBrowser",
+      "visibility": "private"
+    }
+  }
+}

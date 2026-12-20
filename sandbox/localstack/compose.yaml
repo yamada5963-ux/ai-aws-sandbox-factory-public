@@ -1,0 +1,17 @@
+services:
+  localstack:
+    cpus: 1.0
+    mem_limit: 2g
+    image: localstack/localstack:4.14.0
+    container_name: ai-sandbox-localstack
+    environment:
+      - SERVICES=s3
+      - DEBUG=0
+    ports:
+      - "127.0.0.1:4566:4566"
+    volumes:
+      - localstack_data:/var/lib/localstack
+      - ./init/init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh:ro
+
+volumes:
+  localstack_data:

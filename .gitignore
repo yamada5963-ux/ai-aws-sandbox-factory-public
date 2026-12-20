@@ -1,0 +1,20 @@
+# 認証情報
+.env
+.env.*
+!.env.example
+**/secrets.toml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# バックアップ
+*backup*
+*.bak
+
+# ローカルデータ
+*.log
+.DS_Store
+app_before_security_update.py

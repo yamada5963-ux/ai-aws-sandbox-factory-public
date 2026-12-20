@@ -1,0 +1,22 @@
+services:
+  fastapi:
+    cpus: 0.5
+    mem_limit: 512m
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-sandbox-fastapi
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    networks:
+      - ai-sandbox-network
+
+networks:
+  ai-sandbox-network:
+    external: true
